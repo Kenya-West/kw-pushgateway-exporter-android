@@ -3,6 +3,7 @@ package com.kw.pushgatewayexporter.config
 import android.content.Context
 import android.content.SharedPreferences
 import com.kw.pushgatewayexporter.model.PushResult
+import java.util.UUID
 
 /**
  * Persists AppConfig and last push status to SharedPreferences.
@@ -21,6 +22,7 @@ class ConfigRepository(context: Context) {
         jobName = prefs.getString(KEY_JOB_NAME, "android_device_exporter") ?: "android_device_exporter",
         instanceLabel = prefs.getString(KEY_INSTANCE_LABEL, "app_instance")
             ?.takeIf { it.isNotBlank() } ?: "app_instance",
+        instanceId = resolveInstanceId(),
         includeDeviceLabels = prefs.getBoolean(KEY_INCLUDE_DEVICE_LABELS, true),
         schedulingEnabled = prefs.getBoolean(KEY_SCHEDULING_ENABLED, false),
         pushIntervalMinutes = prefs.getInt(KEY_PUSH_INTERVAL, 15),
@@ -52,7 +54,28 @@ class ConfigRepository(context: Context) {
         dryRunMode = prefs.getBoolean(KEY_DRY_RUN, false)
     )
 
+    /**
+     * Returns the persisted instance ID, generating and persisting a random UUID
+     * on first access. This is the value half of the grouping key (paired with the
+     * [AppConfig.instanceLabel] key name) — user-editable afterwards via [saveConfig].
+     */
+    private fun resolveInstanceId(): String {
+        val existing = prefs.getString(KEY_INSTANCE_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val generated = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_INSTANCE_ID, generated).apply()
+        return generated
+    }
+
+    /**
+     * The instance ID that was active before the most recent change, if any — used to
+     * DELETE the stale Pushgateway group after the grouping key value changes.
+     */
+    fun getPreviousInstanceId(): String? = prefs.getString(KEY_PREVIOUS_INSTANCE_ID, null)
+
     fun saveConfig(config: AppConfig) {
+        val newInstanceId = config.instanceId.takeIf { it.isNotBlank() } ?: resolveInstanceId()
+        val currentInstanceId = prefs.getString(KEY_INSTANCE_ID, null)
         prefs.edit().apply {
             putString(KEY_URL, config.pushgatewayUrl)
             putString(KEY_AUTH_USER, config.basicAuthUsername)
@@ -60,6 +83,10 @@ class ConfigRepository(context: Context) {
             putBoolean(KEY_INSECURE_TLS, config.insecureTls)
             putString(KEY_JOB_NAME, config.jobName)
             putString(KEY_INSTANCE_LABEL, config.instanceLabel)
+            if (currentInstanceId != null && currentInstanceId != newInstanceId) {
+                putString(KEY_PREVIOUS_INSTANCE_ID, currentInstanceId)
+            }
+            putString(KEY_INSTANCE_ID, newInstanceId)
             putBoolean(KEY_INCLUDE_DEVICE_LABELS, config.includeDeviceLabels)
             putBoolean(KEY_SCHEDULING_ENABLED, config.schedulingEnabled)
             putInt(KEY_PUSH_INTERVAL, config.pushIntervalMinutes)
@@ -255,6 +282,8 @@ class ConfigRepository(context: Context) {
         private const val KEY_INSECURE_TLS = "insecure_tls"
         private const val KEY_JOB_NAME = "job_name"
         private const val KEY_INSTANCE_LABEL = "instance_label"
+        private const val KEY_INSTANCE_ID = "instance_id"
+        private const val KEY_PREVIOUS_INSTANCE_ID = "previous_instance_id"
         private const val KEY_INCLUDE_DEVICE_LABELS = "include_device_labels"
         private const val KEY_SCHEDULING_ENABLED = "scheduling_enabled"
         private const val KEY_PUSH_INTERVAL = "push_interval_minutes"

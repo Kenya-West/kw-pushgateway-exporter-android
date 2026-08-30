@@ -6,8 +6,9 @@ navigation). Keep the two in sync when adding or changing a collector — see
 "Adding a new collector" in [CLAUDE.md](../CLAUDE.md).
 
 Every metric listed below, when pushed, additionally carries the Pushgateway
-grouping-key labels `job` and `app_instance` (device UUID) once scraped by
-Prometheus with `honor_labels: true` — those two aren't listed per-metric
+grouping-key labels `job` and `app_instance` (a per-device instance ID —
+defaults to a random UUID, user-editable in the Config screen) once scraped
+by Prometheus with `honor_labels: true` — those two aren't listed per-metric
 below since they apply uniformly. See [GRAFANA.md](GRAFANA.md) for how that
 works and why `app_instance` (not Prometheus's own `instance` label) is the
 one to filter/group on per device.

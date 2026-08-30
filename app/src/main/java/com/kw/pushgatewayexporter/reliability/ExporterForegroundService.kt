@@ -91,7 +91,7 @@ class ExporterForegroundService : Service() {
             updateNotification("Exporter not configured — waiting")
             return
         }
-        val instanceId = app.instanceIdentity.installationId
+        val instanceId = config.instanceId
         val registry = CollectorRegistry(this, config)
         val (families, _) = registry.collectAll()
         val payload = PrometheusSerializer.serialize(families)

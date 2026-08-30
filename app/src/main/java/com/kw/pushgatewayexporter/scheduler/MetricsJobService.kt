@@ -67,7 +67,7 @@ class MetricsJobService : JobService() {
 
     private fun executePush(app: PushgatewayExporterApp) {
         val config = app.configRepository.getConfig()
-        val instanceId = app.instanceIdentity.installationId
+        val instanceId = config.instanceId
 
         val collectStart = System.currentTimeMillis()
 
@@ -119,7 +119,7 @@ class MetricsJobService : JobService() {
         }
 
         // Cleanup stale previous identity if exists
-        val previousId = app.instanceIdentity.getPreviousId()
+        val previousId = app.configRepository.getPreviousInstanceId()
         if (previousId != null && previousId != instanceId) {
             try {
                 val deleteResult = client.delete(previousId)

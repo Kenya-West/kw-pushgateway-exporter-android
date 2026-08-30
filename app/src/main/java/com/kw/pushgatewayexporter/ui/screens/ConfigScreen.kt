@@ -22,7 +22,6 @@ fun ConfigScreen(navController: NavController, viewModel: ConfigViewModel = view
     val saveMessage by viewModel.saveMessage.collectAsState()
     val endpoints by viewModel.endpoints.collectAsState()
     val activeEndpointId by viewModel.activeEndpointId.collectAsState()
-    var instanceId by remember { mutableStateOf(viewModel.getInstanceId()) }
 
     // Refresh endpoint list when returning from EndpointsScreen.
     LaunchedEffect(Unit) { viewModel.loadConfig() }
@@ -88,27 +87,27 @@ fun ConfigScreen(navController: NavController, viewModel: ConfigViewModel = view
                     label = { Text("Instance label name") },
                     placeholder = { Text("app_instance") },
                     supportingText = {
-                        Text("Prometheus label holding the instance UUID in the grouping key. Must match [a-zA-Z_][a-zA-Z0-9_]*.")
+                        Text("Prometheus label key holding the instance ID below in the grouping key. Must match [a-zA-Z_][a-zA-Z0-9_]*.")
                     },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Instance ID", style = MaterialTheme.typography.bodySmall)
-                        Text(
-                            instanceId,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1
-                        )
-                    }
-                    TextButton(onClick = {
-                        instanceId = viewModel.resetInstanceId()
-                    }) {
-                        Text("Reset")
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = config.instanceId,
+                        onValueChange = { viewModel.updateConfig { c -> c.copy(instanceId = it) } },
+                        label = { Text("Instance ID") },
+                        supportingText = {
+                            Text("Grouping-key value identifying this device. Defaults to a random UUID but can be any string — set something readable (e.g. \"kitchen-tablet\") to make devices easy to tell apart in Grafana. Changing it after the app has already pushed leaves the old group behind until the next push cleans it up.")
+                        },
+                        singleLine = true,
+                        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { viewModel.regenerateInstanceId() }) {
+                        Text("Regenerate")
                     }
                 }
             }

@@ -83,11 +83,8 @@ com.kw.pushgatewayexporter/
 │   └── PushResult.kt                 # Push operation result
 │
 ├── config/
-│   ├── AppConfig.kt                   # All configuration fields
-│   └── ConfigRepository.kt           # SharedPreferences persistence
-│
-├── identity/
-│   └── InstanceIdentity.kt           # Installation UUID management
+│   ├── AppConfig.kt                   # All configuration fields (instance label + ID included)
+│   └── ConfigRepository.kt           # SharedPreferences persistence, generates default instance ID
 │
 ├── collector/
 │   ├── Collector.kt                   # Collector interface
@@ -285,11 +282,15 @@ android_battery_level_ratio 0.85
 === Grouping Key URL Structure ===
 
 Base pattern:
-  /metrics/job/<JOB_NAME>/app_instance/<INSTALLATION_UUID>
+  /metrics/job/<JOB_NAME>/app_instance/<INSTANCE_ID>
+
+INSTANCE_ID defaults to a random UUID but is freely user-editable in the
+Config screen (Identity section) — set it to something readable to make
+devices easy to tell apart in Grafana.
 
 Examples:
   /metrics/job/android_device_exporter/app_instance/a1b2c3d4-...
-  /metrics/job/my_phone/app_instance/a1b2c3d4-.../env/production
+  /metrics/job/my_phone/app_instance/kitchen-tablet/env/production
 
 With additional labels:
   /metrics/job/<JOB>/label1/value1/label2/value2
@@ -312,7 +313,7 @@ DELETE - Remove the entire group (cleanup stale instances)
 
 === DELETE Request (Stale Group Cleanup) ===
 
-DELETE /metrics/job/android_device_exporter/app_instance/OLD_UUID HTTP/1.1
+DELETE /metrics/job/android_device_exporter/app_instance/OLD_INSTANCE_ID HTTP/1.1
 Host: pushgateway.example.com:9091
 Authorization: Basic dXNlcjpwYXNzd29yZA==
 """.trimIndent()
@@ -344,7 +345,7 @@ scrape_configs:
 #   when using honor_labels: true with a Pushgateway.
 #
 # - If multiple Android devices push to the same Pushgateway, each device
-#   has a unique grouping key (app_instance=<UUID>), so their metrics
+#   has a unique grouping key (app_instance=<INSTANCE_ID>), so their metrics
 #   are kept separate.
 
 

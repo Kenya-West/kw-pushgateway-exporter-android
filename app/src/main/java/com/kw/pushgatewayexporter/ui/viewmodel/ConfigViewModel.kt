@@ -8,6 +8,7 @@ import com.kw.pushgatewayexporter.config.EndpointProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.UUID
 
 class ConfigViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -76,10 +77,8 @@ class ConfigViewModel(application: Application) : AndroidViewModel(application) 
         _saveMessage.value = null
     }
 
-    fun getInstanceId(): String = app.instanceIdentity.installationId
-
-    fun resetInstanceId(): String {
-        val newId = app.instanceIdentity.rotateIdentity()
-        return newId
+    /** Stages a freshly-generated random instance ID; takes effect on [saveConfig]. */
+    fun regenerateInstanceId() {
+        updateConfig { c -> c.copy(instanceId = UUID.randomUUID().toString()) }
     }
 }

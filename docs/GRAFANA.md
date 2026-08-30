@@ -8,7 +8,7 @@ phone or a hundred are pushing through the same Pushgateway.
 ## Why per-device rows "just work" here
 
 Every push from the app is scoped by a Pushgateway **grouping key**:
-`job=<job_name>` + `app_instance=<installation_uuid>` (see
+`job=<job_name>` + `app_instance=<instance_id>` (see
 [CLAUDE.md](../CLAUDE.md), invariant 6). Pushgateway stamps those two labels
 onto *every* metric in the group. When Prometheus scrapes the Pushgateway with
 `honor_labels: true`, it keeps those pushed labels instead of overwriting them
@@ -22,10 +22,13 @@ the label that actually varies per device; every panel in this dashboard
 filters/groups/legends on it (and `job`, for setups that use several job
 names to separate device fleets).
 
-This label name is a **fresh-install default**, not hardcoded — it's the
-`instanceLabel` field in the in-app Configuration screen. If you change it
-there, update the dashboard's queries (or the `app_instance` template
-variable name) to match.
+The label *key* name (`app_instance`) is a **fresh-install default**, not
+hardcoded — it's the `instanceLabel` field in the in-app Configuration
+screen. If you change it there, update the dashboard's queries (or the
+`app_instance` template variable name) to match. The label *value* (the
+UUID/string that appears in the dropdown for each device) is the separate
+`instanceId` field right below it — see the Importing section below for why
+you'd want to customize that one instead.
 
 ## Required Prometheus scrape config
 
@@ -49,7 +52,12 @@ The same stanza is shown in the app's Samples & Reference screen
    variable).
 4. Use the `Job` and `Device (app_instance)` dropdowns at the top to scope
    the dashboard to one job, one device, or the whole fleet (both default to
-   "All").
+   "All"). By default `app_instance` is a random UUID per install, which
+   makes for an unreadable dropdown — open the app's Config screen →
+   Identity → **Instance ID** and set it to something recognizable (e.g.
+   `kitchen-tablet`) per device. That value becomes the literal
+   `app_instance` label, so the dropdown is readable with no dashboard-side
+   mapping required.
 
 ## What's in it
 

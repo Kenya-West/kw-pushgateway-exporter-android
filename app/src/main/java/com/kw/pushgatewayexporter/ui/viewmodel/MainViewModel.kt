@@ -64,7 +64,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isConfigured = config.isConfigured,
             pushgatewayUrl = config.pushgatewayUrl,
             jobName = config.jobName,
-            instanceId = app.instanceIdentity.installationId,
+            instanceId = config.instanceId,
             schedulingEnabled = config.schedulingEnabled,
             pushIntervalMinutes = config.pushIntervalMinutes,
             isJobScheduled = app.schedulerManager.isJobScheduled(),
@@ -131,7 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val config = app.configRepository.getConfig()
-                val instanceId = app.instanceIdentity.installationId
+                val instanceId = config.instanceId
 
                 val collectStart = System.currentTimeMillis()
                 val registry = CollectorRegistry(getApplication(), config)
@@ -175,7 +175,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val config = app.configRepository.getConfig()
-                val instanceId = app.instanceIdentity.installationId
+                val instanceId = config.instanceId
                 val registry = CollectorRegistry(getApplication(), config)
                 val (families, _) = registry.collectAll()
                 val payload = PrometheusSerializer.serialize(families)
