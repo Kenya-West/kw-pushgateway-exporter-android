@@ -2,4 +2,4 @@
 -keepattributes *Annotation*
 -dontwarn okhttp3.**
 -dontwarn okio.**
--keep class com.kw.pushgatewayexporter.** { *; }
+-keep class com.kenyawest.pushgatewayexporter.** { *; }

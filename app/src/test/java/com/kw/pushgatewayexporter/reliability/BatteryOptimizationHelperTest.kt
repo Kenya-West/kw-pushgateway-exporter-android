@@ -1,6 +1,6 @@
-package com.kw.pushgatewayexporter.reliability
+package com.kenyawest.pushgatewayexporter.reliability
 
-import com.kw.pushgatewayexporter.reliability.BatteryOptimizationHelper.OptimizationStatus
+import com.kenyawest.pushgatewayexporter.reliability.BatteryOptimizationHelper.OptimizationStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

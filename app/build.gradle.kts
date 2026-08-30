@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.kw.pushgatewayexporter"
+    namespace = "com.kenyawest.pushgatewayexporter"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.kw.pushgatewayexporter"
+        applicationId = "com.kenyawest.pushgatewayexporter"
         minSdk = 21
         targetSdk = 34
         versionCode = 1

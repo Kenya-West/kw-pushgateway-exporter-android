@@ -1,6 +1,6 @@
 # Background reliability subsystem
 
-This document describes the `com.kw.pushgatewayexporter.reliability` package: what it
+This document describes the `com.kenyawest.pushgatewayexporter.reliability` package: what it
 does, why it exists, and how to maintain it.
 
 ## Why this exists

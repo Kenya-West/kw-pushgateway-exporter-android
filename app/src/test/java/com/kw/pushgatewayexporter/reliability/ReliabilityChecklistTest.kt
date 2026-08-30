@@ -1,6 +1,6 @@
-package com.kw.pushgatewayexporter.reliability
+package com.kenyawest.pushgatewayexporter.reliability
 
-import com.kw.pushgatewayexporter.reliability.oem.OemProfileRegistry
+import com.kenyawest.pushgatewayexporter.reliability.oem.OemProfileRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

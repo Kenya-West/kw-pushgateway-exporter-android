@@ -1,7 +1,7 @@
-package com.kw.pushgatewayexporter.reliability
+package com.kenyawest.pushgatewayexporter.reliability
 
-import com.kw.pushgatewayexporter.reliability.oem.CandidateIntent
-import com.kw.pushgatewayexporter.reliability.oem.RouteConfidence
+import com.kenyawest.pushgatewayexporter.reliability.oem.CandidateIntent
+import com.kenyawest.pushgatewayexporter.reliability.oem.RouteConfidence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

@@ -1,4 +1,4 @@
-package com.kw.pushgatewayexporter.reliability.oem
+package com.kenyawest.pushgatewayexporter.reliability.oem
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
