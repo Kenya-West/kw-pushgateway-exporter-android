@@ -19,8 +19,8 @@ class ConfigRepository(context: Context) {
         basicAuthPassword = prefs.getString(KEY_AUTH_PASS, "") ?: "",
         insecureTls = prefs.getBoolean(KEY_INSECURE_TLS, false),
         jobName = prefs.getString(KEY_JOB_NAME, "android_device_exporter") ?: "android_device_exporter",
-        instanceLabel = prefs.getString(KEY_INSTANCE_LABEL, "instance_id")
-            ?.takeIf { it.isNotBlank() } ?: "instance_id",
+        instanceLabel = prefs.getString(KEY_INSTANCE_LABEL, "app_instance")
+            ?.takeIf { it.isNotBlank() } ?: "app_instance",
         includeDeviceLabels = prefs.getBoolean(KEY_INCLUDE_DEVICE_LABELS, true),
         schedulingEnabled = prefs.getBoolean(KEY_SCHEDULING_ENABLED, false),
         pushIntervalMinutes = prefs.getInt(KEY_PUSH_INTERVAL, 15),

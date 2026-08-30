@@ -86,7 +86,7 @@ fun ConfigScreen(navController: NavController, viewModel: ConfigViewModel = view
                     value = config.instanceLabel,
                     onValueChange = { viewModel.updateConfig { c -> c.copy(instanceLabel = it) } },
                     label = { Text("Instance label name") },
-                    placeholder = { Text("instance_id") },
+                    placeholder = { Text("app_instance") },
                     supportingText = {
                         Text("Prometheus label holding the instance UUID in the grouping key. Must match [a-zA-Z_][a-zA-Z0-9_]*.")
                     },

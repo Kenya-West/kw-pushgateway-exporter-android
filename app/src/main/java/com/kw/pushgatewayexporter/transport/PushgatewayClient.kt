@@ -68,7 +68,7 @@ class PushgatewayClient(private val config: AppConfig) {
     /**
      * Build the full Pushgateway URL with grouping key path.
      * Format: <base>/metrics/job/<job_name>/<instance_label>/<instance_id>{/extra_label/extra_value}
-     * The instance label name defaults to "instance_id" and is user-configurable.
+     * The instance label name defaults to "app_instance" and is user-configurable.
      */
     fun buildUrl(instanceId: String): String {
         val base = config.pushgatewayUrl.trimEnd('/')
@@ -231,14 +231,14 @@ class PushgatewayClient(private val config: AppConfig) {
     }
 
     // Prometheus label names must match [a-zA-Z_][a-zA-Z0-9_]*; fall back to
-    // "instance_id" if the user-supplied value does not.
+    // "app_instance" if the user-supplied value does not.
     private fun sanitizeLabelName(name: String): String {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) return "instance_id"
+        if (trimmed.isEmpty()) return "app_instance"
         val head = trimmed[0]
-        if (!(head.isLetter() || head == '_')) return "instance_id"
+        if (!(head.isLetter() || head == '_')) return "app_instance"
         for (c in trimmed) {
-            if (!(c.isLetterOrDigit() || c == '_')) return "instance_id"
+            if (!(c.isLetterOrDigit() || c == '_')) return "app_instance"
         }
         return trimmed
     }

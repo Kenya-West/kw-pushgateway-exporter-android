@@ -1,0 +1,345 @@
+{
+  "id": null,
+  "uid": "android-pushgateway-exporter",
+  "title": "Android Pushgateway Exporter — Device Fleet",
+  "description": "Fleet dashboard for the kw-pushgateway-exporter Android app. Every panel groups/legends by the Pushgateway grouping-key label 'app_instance' (one value per installation UUID) so multiple devices pushing through the same Pushgateway render as distinct series instead of collapsing into one. Requires a Prometheus scrape config with honor_labels: true against the Pushgateway (see docs/GRAFANA.md).",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "timezone": "browser",
+  "time": { "from": "now-6h", "to": "now" },
+  "refresh": "1m",
+  "tags": ["android", "pushgateway", "prometheus", "kw-pushgateway-exporter"],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Prometheus",
+        "current": {},
+        "refresh": 1,
+        "hide": 0
+      },
+      {
+        "name": "job",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": "label_values(android_exporter_info, job)",
+        "label": "Job",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": { "text": "All", "value": "$__all" },
+        "sort": 1
+      },
+      {
+        "name": "app_instance",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": "label_values(android_exporter_info{job=~\"$job\"}, app_instance)",
+        "label": "Device (app_instance)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": { "text": "All", "value": "$__all" },
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    { "id": 100, "type": "row", "title": "Fleet Overview", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }, "collapsed": false, "panels": [] },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Devices Reporting",
+      "description": "Distinct app_instance values seen for the selected job(s) — one per installed device.",
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "count(count by (app_instance) (android_exporter_info{job=~\"$job\", app_instance=~\"$app_instance\"}))",
+          "legendFormat": "devices",
+          "refId": "A"
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Fleet Push Success Ratio (1h)",
+      "description": "1 - (increase in failed pushes / increase in push attempts) across the selected devices over the last hour.",
+      "gridPos": { "h": 5, "w": 5, "x": 4, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "1 - (sum(increase(android_exporter_push_failures_total{job=~\"$job\", app_instance=~\"$app_instance\"}[1h])) / sum(increase(android_exporter_push_attempts_total{job=~\"$job\", app_instance=~\"$app_instance\"}[1h])))",
+          "legendFormat": "success ratio",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.9 },
+              { "color": "green", "value": 0.99 }
+            ]
+          }
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Devices Silent > 30m",
+      "description": "Per-device time since last successful push, flagging any device that has gone quiet.",
+      "gridPos": { "h": 5, "w": 5, "x": 9, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "count(time() - android_exporter_last_push_success_unixtime{job=~\"$job\", app_instance=~\"$app_instance\"} > 1800)",
+          "legendFormat": "silent devices",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Device Inventory",
+      "description": "Latest android_device_info per device — one row per app_instance.",
+      "gridPos": { "h": 8, "w": 10, "x": 14, "y": 1 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_device_info{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        { "id": "organize", "options": {
+          "excludeByName": {
+            "Time": true, "Value": true, "__name__": true,
+            "fingerprint": true, "build_id": true, "display_id": true,
+            "build_tags": true, "android_codename": true, "android_incremental": true,
+            "supported_abis": true, "product": true, "hardware": true
+          },
+          "indexByName": {
+            "app_instance": 0, "job": 1, "manufacturer": 2, "model": 3,
+            "brand": 4, "device": 5, "android_release": 6, "sdk_int": 7, "build_type": 8
+          },
+          "renameByName": {
+            "app_instance": "Device", "job": "Job", "manufacturer": "Manufacturer",
+            "model": "Model", "brand": "Brand", "device": "Codename",
+            "android_release": "Android", "sdk_int": "SDK", "build_type": "Build"
+          }
+        } }
+      ]
+    },
+    { "id": 200, "type": "row", "title": "Battery", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 }, "collapsed": false, "panels": [] },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Battery Level (%)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_battery_level_percent{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Battery Temperature (°C)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_battery_temperature_celsius{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "celsius" } }
+    },
+    { "id": 300, "type": "row", "title": "Memory & Storage", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 }, "collapsed": false, "panels": [] },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Memory Available vs Total",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 19 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_memory_available_bytes{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}} available",
+          "refId": "A"
+        },
+        {
+          "expr": "android_memory_total_bytes{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}} total",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 21,
+      "type": "bargauge",
+      "title": "Storage Available / Total (internal_data)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 19 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_storage_available_bytes{job=~\"$job\", app_instance=~\"$app_instance\", storage_scope=\"internal_data\"} / android_storage_total_bytes{job=~\"$job\", app_instance=~\"$app_instance\", storage_scope=\"internal_data\"}",
+          "legendFormat": "{{app_instance}}",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit", "min": 0, "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "green", "value": 0.25 }
+            ]
+          }
+        }
+      }
+    },
+    { "id": 400, "type": "row", "title": "Network", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 27 }, "collapsed": false, "panels": [] },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Total Traffic Rate (RX/TX)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "irate(android_network_total_receive_bytes{job=~\"$job\", app_instance=~\"$app_instance\"}[5m])",
+          "legendFormat": "{{app_instance}} rx",
+          "refId": "A"
+        },
+        {
+          "expr": "irate(android_network_total_transmit_bytes{job=~\"$job\", app_instance=~\"$app_instance\"}[5m])",
+          "legendFormat": "{{app_instance}} tx",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Bps" } }
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Wi-Fi Signal Strength (dBm)",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_wifi_rssi_dbm{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "dBm" } }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Wi-Fi Link Speed (Mbps)",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_wifi_link_speed_mbps{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Mbits" } }
+    },
+    { "id": 500, "type": "row", "title": "Exporter Health", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 36 }, "collapsed": false, "panels": [] },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Collect / Push Duration (s)",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 37 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_exporter_collect_duration_seconds{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}} collect",
+          "refId": "A"
+        },
+        {
+          "expr": "android_exporter_push_duration_seconds{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}} push",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Payload Size (bytes)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 37 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_exporter_payload_size_bytes{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Collector Errors per Push",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 37 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "expr": "android_exporter_collector_errors_total{job=~\"$job\", app_instance=~\"$app_instance\"}",
+          "legendFormat": "{{app_instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 } }
+    }
+  ]
+}

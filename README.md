@@ -32,6 +32,8 @@ Credits: Claude Opus 4.7 (and probably me)
   - Device/OS Metadata (manufacturer, build IDs, uptime, SDK version)
   - Self-metrics (push duration, payload size, failure rates)
 - **Strict Privacy Controls:** Does *not* extract or depend on proprietary IDs (IMEI, IMSI, or MAC tracking). Sensitive network info (SSIDs, BSSIDs, IPs, DNS) are hard-gated by strict opt-in user configurations. Generates its own application UUID for safely tracking app instances.
+- **Multi-Endpoint Profiles:** Save several named Pushgateway targets, switch the active one from the Config screen, and export/import the whole set as JSON.
+- **Background Reliability Subsystem:** Beyond `JobScheduler`, an optional foreground-service fallback, OEM-specific battery-optimization routing (MIUI/EMUI/OneUI/etc.), boot recovery, and a self-test runner keep pushes flowing across Doze and OEM background restrictions — see [docs/RELIABILITY.md](docs/RELIABILITY.md).
 
 ## Architecture
 
@@ -43,6 +45,8 @@ The app is built as a sequential processing pipeline driven by background jobs o
 *   **Serializer:** Transforms internal data models into strictly formatted Prometheus text format.
 *   **Transport (`PushgatewayClient`):** Handles HTTP(S) communication, custom grouping key URL pathing, basic auth, and retry backoff.
 *   **UI:** Built entirely in **Jetpack Compose** allowing users to modify configurations, preview metric payloads instantly over a local dry run, and trigger manual pushes.
+
+See [CLAUDE.md](CLAUDE.md) for the full component map, including the `reliability/`, `tls/`, and multi-endpoint `config/` pieces not covered above.
 
 ## Build & Run
 
@@ -65,6 +69,9 @@ gradle wrapper
 
 # Run static checks
 ./gradlew :app:lint
+
+# Run the JVM unit test suite (reliability subsystem)
+./gradlew :app:testDebugUnitTest
 ```
 
 ## API Contract
@@ -79,6 +86,7 @@ This app gracefully requests minimal permissions to operate. Certain collectors 
 - `INTERNET` (Required for HTTP exports)
 - `ACCESS_NETWORK_STATE` & `ACCESS_WIFI_STATE` (Used by collectors)
 - `RECEIVE_BOOT_COMPLETED` (Optional, persists schedules across device restarts)
+- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` / `POST_NOTIFICATIONS` (Optional, only used by the background-reliability foreground-service fallback — see [docs/RELIABILITY.md](docs/RELIABILITY.md))
 - *Note:* `READ_PHONE_STATE` is structurally decoupled and optional to maximize user privacy.
 
 ## Adding New Collectors
@@ -86,7 +94,17 @@ This app gracefully requests minimal permissions to operate. Certain collectors 
 1. Implement the `Collector` interface in the `collector/` package ensuring `collect()` returns `emptyList()` rather than throwing on errors.
 2. Embed a toggle flag `enable<Feature>` within `AppConfig` and register it inside `ConfigRepository`.
 3. Add the mapping to `CollectorRegistry.buildCollectors`.
-4. Ensure exported metric names follow robust Prometheus naming topologies (`_bytes`, `_seconds`, monotonic `_total`, etc.). 
+4. Ensure exported metric names follow robust Prometheus naming topologies (`_bytes`, `_seconds`, monotonic `_total`, etc.).
+5. Document the new metric(s) in both the in-app Catalog screen and [docs/METRICS.md](docs/METRICS.md).
+
+## Grafana Dashboard
+
+[`grafana/android-exporter-dashboard.json`](grafana/android-exporter-dashboard.json)
+is a ready-to-import fleet dashboard: device inventory, push health, battery,
+memory/storage, network, and per-device drill-down via a `Device (app_instance)`
+template variable — so it works the same whether one phone or a hundred are
+pushing through the same Pushgateway. See [docs/GRAFANA.md](docs/GRAFANA.md)
+for the required Prometheus scrape config and import steps.
 
 ---
 
