@@ -48,11 +48,19 @@ jobs:
           APP_ID: pushgateway-exporter
         run: |
           mkdir -p release-assets
+          # AGP names release APKs "app-<abi>-release-unsigned.apk", so the optional
+          # "-unsigned" suffix must be part of the pattern: without it the sed never
+          # matched and the assets ended up as "..._android_app-<abi>-release-unsigned.apk-
+          # app-<abi>-release-unsigned.apk.apk".
           for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
             [ -e "$apk" ] || continue
             name=$(basename "$apk")
-            abi=$(echo "$name" | sed -E 's/^app-(.+)-(debug|release)\.apk$/\1/')
-            variant=$(echo "$name" | sed -E 's/^app-.+-(debug|release)\.apk$/\1/')
+            abi=$(echo "$name" | sed -nE 's/^app-(.+)-(debug|release)(-unsigned)?\.apk$/\1/p')
+            variant=$(echo "$name" | sed -nE 's/^app-.+-(debug|release)(-unsigned)?\.apk$/\1/p')
+            if [ -z "$abi" ] || [ -z "$variant" ]; then
+              echo "::error::Cannot parse APK name: $name"
+              exit 1
+            fi
             [ "$variant" = "release" ] && variant="release-unsigned"
             cp "$apk" "release-assets/${APP_ID}_${VERSION}_android_${abi}-${variant}.apk"
           done
