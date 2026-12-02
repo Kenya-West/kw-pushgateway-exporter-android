@@ -122,14 +122,27 @@ New OEM profiles:
 
 `ReliabilityTestRunner` runs one of five modes and records:
 
-- `expectedRuns` — duration ÷ interval.
+- `expectedRuns` — observation window ÷ effective interval, where the effective interval
+  is the test interval clamped to the platform minimum (15 minutes on Android 7.0+).
 - `observedRuns` — delta of `configRepository.getPushAttemptsTotal()` during the window.
 - `outcome` — `PASSED` if ≥ expected, `PARTIAL` if ≥ 50 %, `FAILED` otherwise.
+  `REBOOT_PERSISTENCE` passes when the job is still registered **or** at least one push ran
+  after the test started, because this process start may itself be what re-registered the job.
 
-The runner temporarily overrides the exporter interval (e.g. 1 minute for SHORT mode) and
-restores the user's original config on completion. If the runner crashes or the user
-cancels, the original config must still be restored — that's why `cancel()` and `finish()`
-both run through the same prefs/scheduler restoration path.
+The runner temporarily schedules the job at the shortest allowed interval through an
+in-memory `SchedulerManager` override; the persisted `AppConfig` is never modified, so a
+crash mid-test cannot leave the user stuck on a test interval. Normal scheduling is
+restored on completion **and** on cancellation through
+`SchedulerManager.applyScheduling()`.
+
+`REBOOT_PERSISTENCE` has no fixed duration: the user reboots, returns to the screen and
+taps "I've rebooted — check now", which snapshots whether the job is still registered and
+whether any push ran since the test started. Because the reboot kills the process, the
+in-flight baseline is persisted (`ReliabilityPreferences.RunningTest`: mode, start time,
+expected runs, attempt counter) and restored on the next `Application.onCreate`; it is
+dropped once finished, cancelled, or older than the 24-hour observation window. A *timed*
+mode whose process was killed is recorded as `INCONCLUSIVE` ("interrupted") instead of
+being restored, since its polling coroutine is gone.
 
 **Limitations** — a self-test run is one device, one firmware, one moment in time.
 Users should re-run it after any system update.
@@ -143,7 +156,9 @@ Users should re-run it after any system update.
   needs to survive without a scope that might get cancelled by process restart.
 - When the user enables foreground mode, the JobScheduler job is **not** cancelled — it
   remains as a belt-and-braces backup. The service pulls its own interval from the same
-  config, so both mechanisms target the same Pushgateway with consistent grouping.
+  config (clamped by `PushIntervalPolicy`) and pauses while "Enable periodic push" is off.
+  Both paths use `PushRunner` and PUT, so a duplicate cycle overwrites the same grouping
+  key with a fresh snapshot rather than duplicating series.
 - On API 34+ the manifest declares `foregroundServiceType="dataSync"`. This is the
   correct type for periodic external syncs; if Google ever requires a stricter type,
   update the manifest and any runtime `startForeground(id, notification, type)` calls.

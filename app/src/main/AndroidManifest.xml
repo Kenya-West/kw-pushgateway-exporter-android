@@ -48,6 +48,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.PushgatewayExporter">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -71,12 +72,14 @@
             android:foregroundServiceType="dataSync"
             tools:targetApi="29" />
 
-        <!-- Boot receiver to re-schedule persisted jobs after reboot -->
+        <!-- Boot receiver to re-schedule persisted jobs after reboot, and after an app
+             update (which can drop JobScheduler registrations). -->
         <receiver
             android:name=".scheduler.BootReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

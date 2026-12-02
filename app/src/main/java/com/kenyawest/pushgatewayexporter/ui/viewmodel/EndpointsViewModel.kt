@@ -32,11 +32,8 @@ class EndpointsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setActive(id: String) {
         app.configRepository.setActiveEndpointId(id)
-        // Re-schedule with the new endpoint values if scheduling is on.
-        val cfg = app.configRepository.getConfig()
-        if (cfg.schedulingEnabled && cfg.isConfigured) {
-            app.schedulerManager.schedulePeriodicJob(cfg)
-        }
+        // Reconcile (idempotently) so the running schedule matches the newest config.
+        app.schedulerManager.applyScheduling(app.configRepository.getConfig())
         refresh()
         _message.value = "Active endpoint updated"
     }

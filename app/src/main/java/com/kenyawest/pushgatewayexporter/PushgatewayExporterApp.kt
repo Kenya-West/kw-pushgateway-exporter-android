@@ -2,6 +2,7 @@ package com.kenyawest.pushgatewayexporter
 
 import android.app.Application
 import com.kenyawest.pushgatewayexporter.config.ConfigRepository
+import com.kenyawest.pushgatewayexporter.push.PushRunner
 import com.kenyawest.pushgatewayexporter.reliability.BootRecoveryCoordinator
 import com.kenyawest.pushgatewayexporter.reliability.ForegroundServiceController
 import com.kenyawest.pushgatewayexporter.reliability.ReliabilityLog
@@ -25,6 +26,12 @@ class PushgatewayExporterApp : Application() {
         private set
 
     /**
+     * Shared "collect + push" implementation used by JobScheduler, the foreground
+     * reliability service and the manual "Push now" action.
+     */
+    val pushRunner: PushRunner by lazy { PushRunner(this) }
+
+    /**
      * Application-scoped so an ongoing self-test survives screen rotation and navigation
      * between reliability screens. The ViewModel observes its state flow.
      */
@@ -45,10 +52,22 @@ class PushgatewayExporterApp : Application() {
         bootRecoveryCoordinator = BootRecoveryCoordinator(this)
         reliabilityTestRunner = ReliabilityTestRunner(this)
 
-        // Re-schedule if previously enabled
-        if (configRepository.getConfig().schedulingEnabled) {
-            schedulerManager.schedulePeriodicJob(configRepository.getConfig())
+        // Reconcile scheduling with the persisted config. This is idempotent: when the
+        // job is already registered with matching parameters it is left untouched, so
+        // opening the app (or the process start performed to run the job) no longer
+        // restarts the periodic timer every time.
+        val config = configRepository.getConfig()
+        // A process started by BootReceiver must honour "persist across reboot": with the
+        // toggle off, a non-persisted job must not be silently re-created at boot. Jobs
+        // survive ordinary process death, so an already-registered job is reconciled here
+        // either way. MainActivity re-applies scheduling when the user opens the app.
+        if (config.persistAcrossReboot || schedulerManager.isJobScheduled()) {
+            schedulerManager.applyScheduling(config)
         }
+        // A reboot-persistence self-test is expected to survive the reboot it is observing,
+        // so the in-flight baseline is restored here (and an interrupted timed test is
+        // closed out) before any screen reads the runner state.
+        reliabilityTestRunner.restoreAfterProcessRestart()
         // Restart foreground service if the user had enabled reliability mode and the
         // process was killed / app was upgraded.
         if (reliabilityPreferences.isForegroundModeEnabled() && !foregroundServiceController.isRunning()) {

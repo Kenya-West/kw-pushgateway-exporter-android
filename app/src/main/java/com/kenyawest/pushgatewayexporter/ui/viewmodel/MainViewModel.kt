@@ -5,9 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kenyawest.pushgatewayexporter.PushgatewayExporterApp
 import com.kenyawest.pushgatewayexporter.collector.CollectorRegistry
-import com.kenyawest.pushgatewayexporter.model.MetricFamily
-import com.kenyawest.pushgatewayexporter.model.MetricSample
-import com.kenyawest.pushgatewayexporter.model.MetricType
 import com.kenyawest.pushgatewayexporter.model.PushResult
 import com.kenyawest.pushgatewayexporter.serializer.PrometheusSerializer
 import com.kenyawest.pushgatewayexporter.tls.TlsErrorHelper
@@ -130,40 +127,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val config = app.configRepository.getConfig()
-                val instanceId = config.instanceId
-
-                val collectStart = System.currentTimeMillis()
-                val registry = CollectorRegistry(getApplication(), config)
-                val (families, errors) = registry.collectAll()
-                val collectDuration = (System.currentTimeMillis() - collectStart) / 1000.0
-
-                val operationalFamilies = buildOperationalMetrics(collectDuration, errors, families.size)
-                val allFamilies = families + operationalFamilies
-                val payload = PrometheusSerializer.serialize(allFamilies)
-
-                if (config.dryRunMode) {
-                    val result = PushResult(
-                        success = true,
-                        httpStatusCode = 0,
-                        errorMessage = "Dry run - not pushed",
-                        durationMillis = System.currentTimeMillis() - collectStart,
-                        payloadSizeBytes = payload.toByteArray(Charsets.UTF_8).size,
-                        metricsCount = allFamilies.sumOf { it.samples.size }
-                    )
-                    app.configRepository.saveLastPushResult(result)
-                } else {
-                    val client = PushgatewayClient(config)
-                    val result = client.push(payload, instanceId)
-                    app.configRepository.saveLastPushResult(result)
-                }
-
-            } catch (e: Exception) {
-                val result = PushResult(
-                    success = false,
-                    errorMessage = e.message ?: "Unknown error"
-                )
-                app.configRepository.saveLastPushResult(result)
+                // Same pipeline as the JobScheduler / foreground service, including
+                // operational metrics, counters and stale-group cleanup.
+                app.pushRunner.runOnce()
             } finally {
                 _uiState.value = _uiState.value.copy(isPushing = false)
                 refreshState()
@@ -197,59 +163,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-    }
-
-    private fun buildOperationalMetrics(
-        collectDuration: Double,
-        errors: List<String>,
-        familyCount: Int
-    ): List<MetricFamily> {
-        val families = mutableListOf<MetricFamily>()
-
-        families.add(MetricFamily(
-            name = "android_exporter_collect_duration_seconds",
-            help = "Time spent collecting all metrics in seconds",
-            type = MetricType.GAUGE,
-            samples = listOf(MetricSample("android_exporter_collect_duration_seconds", value = collectDuration))
-        ))
-
-        families.add(MetricFamily(
-            name = "android_exporter_metrics_count",
-            help = "Number of metric families in this export",
-            type = MetricType.GAUGE,
-            samples = listOf(MetricSample("android_exporter_metrics_count", value = familyCount.toDouble()))
-        ))
-
-        families.add(MetricFamily(
-            name = "android_exporter_push_attempts_total",
-            help = "Total number of push attempts since app install",
-            type = MetricType.COUNTER,
-            samples = listOf(MetricSample(
-                "android_exporter_push_attempts_total",
-                value = app.configRepository.getPushAttemptsTotal().toDouble()
-            ))
-        ))
-
-        families.add(MetricFamily(
-            name = "android_exporter_push_failures_total",
-            help = "Total number of failed push attempts since app install",
-            type = MetricType.COUNTER,
-            samples = listOf(MetricSample(
-                "android_exporter_push_failures_total",
-                value = app.configRepository.getPushFailuresTotal().toDouble()
-            ))
-        ))
-
-        families.add(MetricFamily(
-            name = "android_exporter_job_scheduled",
-            help = "Whether the periodic push job is currently scheduled",
-            type = MetricType.GAUGE,
-            samples = listOf(MetricSample(
-                "android_exporter_job_scheduled",
-                value = if (app.configRepository.getConfig().schedulingEnabled) 1.0 else 0.0
-            ))
-        ))
-
-        return families
     }
 }

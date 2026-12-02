@@ -1,6 +1,8 @@
 package com.kenyawest.pushgatewayexporter.reliability
 
+import android.os.Build
 import com.kenyawest.pushgatewayexporter.PushgatewayExporterApp
+import com.kenyawest.pushgatewayexporter.config.PushIntervalPolicy
 
 /**
  * On device boot (or on app cold-start after process death), brings the reliability state
@@ -20,8 +22,11 @@ class BootRecoveryCoordinator(private val app: PushgatewayExporterApp) {
 
         if (config.schedulingEnabled && config.persistAcrossReboot) {
             try {
-                app.schedulerManager.schedulePeriodicJob(config)
-                log.i(TAG, "Periodic job re-registered after boot")
+                if (app.schedulerManager.applyScheduling(config)) {
+                    log.i(TAG, "Periodic job re-registered after boot")
+                } else {
+                    log.w(TAG, "JobScheduler rejected the periodic job after boot")
+                }
             } catch (t: Throwable) {
                 log.e(TAG, "Failed to re-register periodic job after boot", t)
             }
@@ -56,7 +61,10 @@ class BootRecoveryCoordinator(private val app: PushgatewayExporterApp) {
         val lastPush = prefs.lastPushTimestamp()
         if (config.schedulingEnabled && lastPush > 0) {
             val gap = System.currentTimeMillis() - lastPush
-            val intervalMs = config.pushIntervalMinutes.toLong() * 60_000L
+            val intervalMs = PushIntervalPolicy.intervalMillis(
+                config.pushIntervalMinutes,
+                Build.VERSION.SDK_INT
+            )
             if (gap > intervalMs * LONG_GAP_FACTOR) {
                 issues += "Last successful push was more than ${gap / 60_000L} minutes ago."
             }

@@ -148,6 +148,7 @@ class ReliabilityViewModel(application: Application) : AndroidViewModel(applicat
 
     fun startSelfTest(mode: ReliabilityTestRunner.Mode) = testRunner.start(mode)
     fun cancelSelfTest() = testRunner.cancel()
+    fun finishRebootTest() = testRunner.finishRebootTest()
 
     fun consumeToast() {
         _state.value = _state.value.copy(lastToast = null)

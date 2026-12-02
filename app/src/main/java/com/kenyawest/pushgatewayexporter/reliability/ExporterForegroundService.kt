@@ -12,10 +12,7 @@ import android.os.IBinder
 import com.kenyawest.pushgatewayexporter.MainActivity
 import com.kenyawest.pushgatewayexporter.PushgatewayExporterApp
 import com.kenyawest.pushgatewayexporter.R
-import com.kenyawest.pushgatewayexporter.collector.CollectorRegistry
-import com.kenyawest.pushgatewayexporter.model.PushResult
-import com.kenyawest.pushgatewayexporter.serializer.PrometheusSerializer
-import com.kenyawest.pushgatewayexporter.transport.PushgatewayClient
+import com.kenyawest.pushgatewayexporter.config.PushIntervalPolicy
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -32,8 +29,13 @@ import java.util.Locale
  * Service lifecycle:
  *  - Starts itself `sticky`, restarts if killed.
  *  - Uses a single worker thread with a `@Volatile` stop flag.
- *  - Does NOT duplicate JobScheduler work — when foreground mode is enabled, we cancel the
- *    periodic job in [ForegroundServiceController.start].
+ *  - Keeps the JobScheduler job registered as a belt-and-braces backup (the docs and the
+ *    reliability screen promise both mechanisms; see docs/RELIABILITY.md). Both paths use
+ *    [com.kenyawest.pushgatewayexporter.push.PushRunner] with PUT, so a duplicate cycle
+ *    simply overwrites the same grouping key with a fresh snapshot instead of duplicating
+ *    series. If the OEM kills the service, the periodic job still pushes.
+ *  - Pauses while "Enable periodic pushes" is off, so the master switch keeps working even
+ *    if foreground mode was left enabled.
  */
 class ExporterForegroundService : Service() {
 
@@ -65,53 +67,65 @@ class ExporterForegroundService : Service() {
         val app = application as? PushgatewayExporterApp ?: return
         val log = app.reliabilityLog
         log.i(TAG, "Foreground push loop started")
+
+        var nextRunAt = 0L
         while (!stopRequested && !Thread.currentThread().isInterrupted) {
+            val now = System.currentTimeMillis()
+            if (now < nextRunAt) {
+                sleepChunked(nextRunAt - now)
+                continue
+            }
+
             val config = app.configRepository.getConfig()
-            val intervalMs = config.pushIntervalMinutes.coerceAtLeast(1).toLong() * 60L * 1000L
-            val sleepMs = try {
-                runOneCycle(app)
-                intervalMs
+            if (!config.schedulingEnabled) {
+                updateNotification("Periodic pushes disabled — waiting")
+                nextRunAt = now + CONFIG_POLL_MS
+                continue
+            }
+            if (!config.isConfigured) {
+                updateNotification("Exporter not configured — waiting")
+                nextRunAt = now + CONFIG_POLL_MS
+                continue
+            }
+
+            val intervalMs = PushIntervalPolicy.intervalMillis(
+                config.pushIntervalMinutes,
+                Build.VERSION.SDK_INT
+            )
+            try {
+                val result = app.pushRunner.runOnce()
+                updateNotification(
+                    when {
+                        result == null -> "Exporter not configured — waiting"
+                        result.success -> "Last push: success at ${nowFmt()}"
+                        else -> "Last push failed: ${result.errorMessage ?: "unknown"}"
+                    }
+                )
+                nextRunAt = now + intervalMs
             } catch (t: Throwable) {
                 log.e(TAG, "Cycle failed", t)
-                // Short backoff on error, capped by normal interval.
-                minOf(intervalMs, 30_000L)
-            }
-            try {
-                Thread.sleep(sleepMs)
-            } catch (_: InterruptedException) {
-                break
+                // Short backoff on unexpected errors, capped by the normal interval.
+                nextRunAt = now + minOf(intervalMs, ERROR_BACKOFF_MS)
             }
         }
         log.i(TAG, "Foreground push loop exiting")
     }
 
-    private fun runOneCycle(app: PushgatewayExporterApp) {
-        val config = app.configRepository.getConfig()
-        if (!config.isConfigured) {
-            updateNotification("Exporter not configured — waiting")
-            return
+    /**
+     * Sleep in ≤1-minute slices so config changes (interval, master switch) are picked up
+     * promptly, and so `onDestroy`'s interrupt is honoured immediately.
+     */
+    private fun sleepChunked(totalMs: Long) {
+        var remaining = totalMs
+        while (remaining > 0 && !stopRequested && !Thread.currentThread().isInterrupted) {
+            val chunk = minOf(remaining, CONFIG_POLL_MS)
+            try {
+                Thread.sleep(chunk)
+            } catch (_: InterruptedException) {
+                return
+            }
+            remaining -= chunk
         }
-        val instanceId = config.instanceId
-        val registry = CollectorRegistry(this, config)
-        val (families, _) = registry.collectAll()
-        val payload = PrometheusSerializer.serialize(families)
-        val result: PushResult = if (config.dryRunMode) {
-            PushResult(
-                success = true,
-                httpStatusCode = 0,
-                errorMessage = "Dry run",
-                payloadSizeBytes = payload.toByteArray(Charsets.UTF_8).size,
-                metricsCount = families.sumOf { it.samples.size }
-            )
-        } else {
-            PushgatewayClient(config).push(payload, instanceId)
-        }
-        app.configRepository.saveLastPushResult(result)
-        app.reliabilityPreferences.markPushTimestamp()
-        updateNotification(
-            if (result.success) "Last push: success at ${nowFmt()}"
-            else "Last push failed: ${result.errorMessage ?: "unknown"}"
-        )
     }
 
     private fun startForegroundWithNotification(initialStatus: String) {
@@ -140,6 +154,8 @@ class ExporterForegroundService : Service() {
 
     companion object {
         private const val TAG = "ExporterFgService"
+        private const val CONFIG_POLL_MS = 60_000L
+        private const val ERROR_BACKOFF_MS = 30_000L
         const val CHANNEL_ID = "exporter_foreground"
         const val NOTIFICATION_ID = 4711
 

@@ -51,9 +51,14 @@ fun ReliabilityTestScreen(
         ) {
             Text(
                 "This empirically checks whether your device actually lets the exporter run " +
-                    "in the background. The test temporarily sets a short push interval, then " +
-                    "counts how many scheduled pushes actually ran.",
+                    "in the background. The test temporarily uses the shortest push interval " +
+                    "this Android version allows, then counts how many pushes actually ran.",
                 style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                "Android 7.0+ requires periodic job intervals of at least 15 minutes, so a " +
+                    "test cannot finish faster than that.",
+                style = MaterialTheme.typography.bodySmall
             )
 
             val running = state.testState.running
@@ -94,10 +99,10 @@ fun ReliabilityTestScreen(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         when (mode) {
-                            ReliabilityTestRunner.Mode.SHORT -> "Short (≈15 min, 1-min interval)"
-                            ReliabilityTestRunner.Mode.LONG -> "Long (≈1 hour, 5-min interval)"
-                            ReliabilityTestRunner.Mode.NETWORK_RECONNECT -> "Network reconnect (10 min)"
-                            ReliabilityTestRunner.Mode.CHARGING -> "Charging vs not (15 min)"
+                            ReliabilityTestRunner.Mode.SHORT -> "Short (≈15 min)"
+                            ReliabilityTestRunner.Mode.LONG -> "Long (≈1 hour)"
+                            ReliabilityTestRunner.Mode.NETWORK_RECONNECT -> "Network reconnect (≈15 min)"
+                            ReliabilityTestRunner.Mode.CHARGING -> "Charging vs not (≈15 min)"
                             ReliabilityTestRunner.Mode.REBOOT_PERSISTENCE -> "Reboot persistence"
                         }
                     )
@@ -105,6 +110,15 @@ fun ReliabilityTestScreen(
             }
 
             if (running) {
+                if (test.mode == ReliabilityTestRunner.Mode.REBOOT_PERSISTENCE) {
+                    Button(
+                        onClick = { viewModel.finishRebootTest() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("I've rebooted — check now")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 OutlinedButton(
                     onClick = { viewModel.cancelSelfTest() },
                     modifier = Modifier.fillMaxWidth()

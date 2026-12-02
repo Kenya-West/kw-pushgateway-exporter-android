@@ -27,7 +27,7 @@ import javax.net.ssl.X509TrustManager
  * Supports PUT (full group replace) and POST (partial replace).
  * Supports DELETE for stale group cleanup.
  * Supports optional basic authentication and custom headers.
- * Supports exponential backoff retry.
+ * Supports exponential backoff retry for *transient* failures only.
  */
 class PushgatewayClient(private val config: AppConfig) {
 
@@ -35,6 +35,23 @@ class PushgatewayClient(private val config: AppConfig) {
         private const val TAG = "PushgatewayClient"
         private val MEDIA_TYPE_PROMETHEUS: MediaType? =
             "text/plain; version=0.0.4; charset=utf-8".toMediaTypeOrNull()
+
+        /** Don't let a long retry chain exceed JobScheduler's per-run execution window. */
+        private const val MAX_TOTAL_RETRY_WAIT_MS = 4L * 60_000L
+        private const val MAX_SINGLE_BACKOFF_MS = 60_000L
+
+        /** Prometheus label names are ASCII-only. */
+        private val LABEL_NAME_REGEX = Regex("[a-zA-Z_][a-zA-Z0-9_]*")
+
+        /**
+         * Retry only when the failure may plausibly clear up on its own. Retrying a 400,
+         * 401, 403 or 404 just burns the job's execution window and delays reporting the
+         * real problem (e.g. wrong credentials), which used to make failures look like
+         * "the app didn't push at all".
+         */
+        private fun isRetryable(statusCode: Int): Boolean =
+            statusCode == 408 || statusCode == 425 || statusCode == 429 ||
+                statusCode in 500..599
     }
 
     private val client: OkHttpClient by lazy { buildClient() }
@@ -82,7 +99,7 @@ class PushgatewayClient(private val config: AppConfig) {
 
         for ((key, value) in config.additionalGroupingLabels) {
             sb.append('/')
-            sb.append(PrometheusSerializer.urlEncodeLabelValue(key))
+            sb.append(PrometheusSerializer.urlEncodeLabelValue(sanitizeLabelName(key)))
             sb.append('/')
             sb.append(PrometheusSerializer.urlEncodeLabelValue(value))
         }
@@ -95,19 +112,32 @@ class PushgatewayClient(private val config: AppConfig) {
      */
     fun push(payload: String, instanceId: String): PushResult {
         val url = buildUrl(instanceId)
+        val payloadBytes = payload.toByteArray(Charsets.UTF_8).size
+        val metricsCount = countMetrics(payload)
         val startTime = System.currentTimeMillis()
+
         var lastException: Exception? = null
         var lastHttpStatus = -1
         var lastResponseBody: String? = null
+        var waitedMs = 0L
+        var attempt = 0
+        val maxRetries = config.maxRetries.coerceAtLeast(0)
 
-        for (attempt in 0..config.maxRetries) {
+        while (attempt <= maxRetries) {
             if (attempt > 0) {
-                val backoffMs = (config.retryBackoffBaseSeconds * 1000L) *
+                val rawBackoff = (config.retryBackoffBaseSeconds * 1000L) *
                     (1L shl (attempt - 1).coerceAtMost(5))
+                val backoffMs = rawBackoff.coerceAtMost(MAX_SINGLE_BACKOFF_MS)
+                if (waitedMs + backoffMs > MAX_TOTAL_RETRY_WAIT_MS) {
+                    Log.w(TAG, "Retry budget exhausted after $waitedMs ms; giving up")
+                    break
+                }
                 try {
                     Thread.sleep(backoffMs)
+                    waitedMs += backoffMs
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
+                    lastException = IOException("Interrupted during retry backoff")
                     break
                 }
                 if (config.logLevel >= 4) {
@@ -117,79 +147,55 @@ class PushgatewayClient(private val config: AppConfig) {
 
             try {
                 val body = payload.toRequestBody(MEDIA_TYPE_PROMETHEUS)
-                val requestBuilder = Request.Builder()
-                    .url(url)
+                val requestBuilder = Request.Builder().url(url)
+                if (config.usePutMethod) requestBuilder.put(body) else requestBuilder.post(body)
+                addCommonHeaders(requestBuilder)
 
-                if (config.usePutMethod) {
-                    requestBuilder.put(body)
-                } else {
-                    requestBuilder.post(body)
+                client.newCall(requestBuilder.build()).execute().use { response ->
+                    lastHttpStatus = response.code
+                    lastResponseBody = response.body?.string()
+
+                    if (response.isSuccessful) {
+                        return PushResult(
+                            success = true,
+                            httpStatusCode = lastHttpStatus,
+                            responseBody = lastResponseBody,
+                            durationMillis = System.currentTimeMillis() - startTime,
+                            payloadSizeBytes = payloadBytes,
+                            metricsCount = metricsCount
+                        )
+                    }
                 }
 
-                // Basic auth
-                if (config.basicAuthUsername.isNotBlank()) {
-                    val credentials = "${config.basicAuthUsername}:${config.basicAuthPassword}"
-                    val encoded = Base64.encodeToString(
-                        credentials.toByteArray(Charsets.UTF_8),
-                        Base64.NO_WRAP
-                    )
-                    requestBuilder.header("Authorization", "Basic $encoded")
-                }
-
-                // Custom headers
-                for ((key, value) in config.customHeaders) {
-                    requestBuilder.header(key, value)
-                }
-
-                val response = client.newCall(requestBuilder.build()).execute()
-                lastHttpStatus = response.code
-                lastResponseBody = response.body?.string()
-
-                if (response.isSuccessful) {
-                    val duration = System.currentTimeMillis() - startTime
-                    return PushResult(
-                        success = true,
-                        httpStatusCode = lastHttpStatus,
-                        responseBody = lastResponseBody,
-                        durationMillis = duration,
-                        payloadSizeBytes = payload.toByteArray(Charsets.UTF_8).size,
-                        metricsCount = countMetrics(payload)
-                    )
-                }
-
-                // 400 = bad request, no point retrying
-                if (lastHttpStatus == 400) {
-                    val duration = System.currentTimeMillis() - startTime
+                if (!isRetryable(lastHttpStatus)) {
                     return PushResult(
                         success = false,
                         httpStatusCode = lastHttpStatus,
-                        errorMessage = "Bad request: $lastResponseBody",
+                        errorMessage = "HTTP $lastHttpStatus: ${lastResponseBody.orEmpty()}",
                         responseBody = lastResponseBody,
-                        durationMillis = duration,
-                        payloadSizeBytes = payload.toByteArray(Charsets.UTF_8).size,
-                        metricsCount = countMetrics(payload)
+                        durationMillis = System.currentTimeMillis() - startTime,
+                        payloadSizeBytes = payloadBytes,
+                        metricsCount = metricsCount
                     )
                 }
-
                 lastException = IOException("HTTP $lastHttpStatus: $lastResponseBody")
-
             } catch (e: IOException) {
                 lastException = e
                 if (config.logLevel >= 2) {
                     Log.w(TAG, "Push attempt $attempt failed: ${e.message}")
                 }
             }
+            attempt++
         }
 
-        val duration = System.currentTimeMillis() - startTime
         return PushResult(
             success = false,
             httpStatusCode = lastHttpStatus,
             errorMessage = lastException?.message ?: "Unknown error",
             responseBody = lastResponseBody,
-            durationMillis = duration,
-            payloadSizeBytes = payload.toByteArray(Charsets.UTF_8).size,
-            metricsCount = countMetrics(payload)
+            durationMillis = System.currentTimeMillis() - startTime,
+            payloadSizeBytes = payloadBytes,
+            metricsCount = metricsCount
         )
     }
 
@@ -202,25 +208,18 @@ class PushgatewayClient(private val config: AppConfig) {
 
         return try {
             val requestBuilder = Request.Builder().url(url).delete()
+            addCommonHeaders(requestBuilder)
 
-            if (config.basicAuthUsername.isNotBlank()) {
-                val credentials = "${config.basicAuthUsername}:${config.basicAuthPassword}"
-                val encoded = Base64.encodeToString(
-                    credentials.toByteArray(Charsets.UTF_8),
-                    Base64.NO_WRAP
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                val body = response.body?.string()
+                PushResult(
+                    success = response.isSuccessful,
+                    httpStatusCode = response.code,
+                    errorMessage = if (!response.isSuccessful) body else null,
+                    responseBody = body,
+                    durationMillis = System.currentTimeMillis() - startTime
                 )
-                requestBuilder.header("Authorization", "Basic $encoded")
             }
-
-            val response = client.newCall(requestBuilder.build()).execute()
-            val duration = System.currentTimeMillis() - startTime
-
-            PushResult(
-                success = response.isSuccessful,
-                httpStatusCode = response.code,
-                errorMessage = if (!response.isSuccessful) response.body?.string() else null,
-                durationMillis = duration
-            )
         } catch (e: IOException) {
             PushResult(
                 success = false,
@@ -230,17 +229,25 @@ class PushgatewayClient(private val config: AppConfig) {
         }
     }
 
+    private fun addCommonHeaders(builder: Request.Builder) {
+        if (config.basicAuthUsername.isNotBlank()) {
+            val credentials = "${config.basicAuthUsername}:${config.basicAuthPassword}"
+            val encoded = Base64.encodeToString(
+                credentials.toByteArray(Charsets.UTF_8),
+                Base64.NO_WRAP
+            )
+            builder.header("Authorization", "Basic $encoded")
+        }
+        for ((key, value) in config.customHeaders) {
+            builder.header(key, value)
+        }
+    }
+
     // Prometheus label names must match [a-zA-Z_][a-zA-Z0-9_]*; fall back to
     // "app_instance" if the user-supplied value does not.
     private fun sanitizeLabelName(name: String): String {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) return "app_instance"
-        val head = trimmed[0]
-        if (!(head.isLetter() || head == '_')) return "app_instance"
-        for (c in trimmed) {
-            if (!(c.isLetterOrDigit() || c == '_')) return "app_instance"
-        }
-        return trimmed
+        return if (LABEL_NAME_REGEX.matches(trimmed)) trimmed else "app_instance"
     }
 
     private fun countMetrics(payload: String): Int {

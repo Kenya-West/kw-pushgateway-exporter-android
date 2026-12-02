@@ -38,10 +38,7 @@ class ConfigViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setActiveEndpoint(id: String) {
         app.configRepository.setActiveEndpointId(id)
-        val cfg = app.configRepository.getConfig()
-        if (cfg.schedulingEnabled && cfg.isConfigured) {
-            app.schedulerManager.schedulePeriodicJob(cfg)
-        }
+        app.schedulerManager.applyScheduling(app.configRepository.getConfig())
         loadConfig()
         _saveMessage.value = "Active endpoint updated"
     }
@@ -62,15 +59,18 @@ class ConfigViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         app.configRepository.saveConfig(cfg)
+        // Reflect the normalized interval back into the form.
+        val saved = app.configRepository.getConfig()
+        _config.value = saved
 
-        // Update scheduling
-        if (cfg.schedulingEnabled && cfg.isConfigured) {
-            app.schedulerManager.schedulePeriodicJob(cfg)
-        } else {
-            app.schedulerManager.cancelJob()
+        val scheduled = app.schedulerManager.applyScheduling(saved)
+        _saveMessage.value = when {
+            !scheduled ->
+                "Configuration saved, but scheduling failed — see Diagnostics"
+            saved.schedulingEnabled && !saved.isConfigured ->
+                "Configuration saved. Set a Pushgateway URL to start pushing."
+            else -> "Configuration saved"
         }
-
-        _saveMessage.value = "Configuration saved"
     }
 
     fun clearSaveMessage() {

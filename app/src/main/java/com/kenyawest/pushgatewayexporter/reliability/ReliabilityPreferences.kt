@@ -11,7 +11,7 @@ import android.content.SharedPreferences
  *  - foreground-service mode toggle
  *  - reminder dismissal state
  *  - per-step user-confirmed completion (for steps the OS cannot verify)
- *  - self-test history (lightweight)
+ *  - self-test history and the in-flight self-test baseline (lightweight)
  */
 class ReliabilityPreferences(context: Context) {
 
@@ -105,6 +105,56 @@ class ReliabilityPreferences(context: Context) {
         )
     }
 
+    // --- In-flight self-test (must survive process death / reboot) ---
+    //
+    // REBOOT_PERSISTENCE cannot finish while the old process is alive: the user reboots,
+    // which kills the app. Persisting the baseline lets the runner restore the "running"
+    // state on the next process start, so "I've rebooted — check now" is reachable, and a
+    // test interrupted by a process kill can be reported honestly instead of lingering.
+
+    data class RunningTest(
+        val mode: String,
+        val startedMillis: Long,
+        val expectedRuns: Int,
+        val attemptsAtStart: Long
+    ) {
+        /** A test older than [MAX_RUNNING_TEST_AGE_MILLIS] can no longer be evaluated. */
+        fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean =
+            nowMillis - startedMillis > MAX_RUNNING_TEST_AGE_MILLIS
+    }
+
+    fun saveRunningTest(test: RunningTest) {
+        prefs.edit().apply {
+            putString(KEY_RUNNING_MODE, test.mode)
+            putLong(KEY_RUNNING_STARTED, test.startedMillis)
+            putInt(KEY_RUNNING_EXPECTED, test.expectedRuns)
+            putLong(KEY_RUNNING_ATTEMPTS, test.attemptsAtStart)
+            apply()
+        }
+    }
+
+    fun runningTest(): RunningTest? {
+        val mode = prefs.getString(KEY_RUNNING_MODE, null) ?: return null
+        val started = prefs.getLong(KEY_RUNNING_STARTED, -1L)
+        if (started < 0) return null
+        return RunningTest(
+            mode = mode,
+            startedMillis = started,
+            expectedRuns = prefs.getInt(KEY_RUNNING_EXPECTED, 0),
+            attemptsAtStart = prefs.getLong(KEY_RUNNING_ATTEMPTS, 0L)
+        )
+    }
+
+    fun clearRunningTest() {
+        prefs.edit().apply {
+            remove(KEY_RUNNING_MODE)
+            remove(KEY_RUNNING_STARTED)
+            remove(KEY_RUNNING_EXPECTED)
+            remove(KEY_RUNNING_ATTEMPTS)
+            apply()
+        }
+    }
+
     // --- Push-loop heartbeat used by reminder heuristics ---
 
     fun lastPushTimestamp(): Long = prefs.getLong(KEY_LAST_PUSH_SEEN, 0L)
@@ -137,6 +187,14 @@ class ReliabilityPreferences(context: Context) {
         private const val KEY_TEST_OBSERVED = "selftest_observed"
         private const val KEY_TEST_OUTCOME = "selftest_outcome"
         private const val KEY_TEST_NOTES = "selftest_notes"
+
+        private const val KEY_RUNNING_MODE = "selftest_running_mode"
+        private const val KEY_RUNNING_STARTED = "selftest_running_started"
+        private const val KEY_RUNNING_EXPECTED = "selftest_running_expected"
+        private const val KEY_RUNNING_ATTEMPTS = "selftest_running_attempts"
+
+        /** Matches the REBOOT_PERSISTENCE observation window. */
+        const val MAX_RUNNING_TEST_AGE_MILLIS: Long = 24L * 60L * 60L * 1000L
 
         private const val KEY_LAST_PUSH_SEEN = "last_push_seen"
     }

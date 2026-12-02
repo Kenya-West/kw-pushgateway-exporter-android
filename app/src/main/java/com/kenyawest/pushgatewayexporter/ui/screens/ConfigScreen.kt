@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.kenyawest.pushgatewayexporter.config.EndpointProfile
+import com.kenyawest.pushgatewayexporter.config.PushIntervalPolicy
 import com.kenyawest.pushgatewayexporter.ui.viewmodel.ConfigViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,14 +49,22 @@ fun ConfigScreen(navController: NavController, viewModel: ConfigViewModel = view
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
+            // The save button must stay above the 3-button navigation bar (and above the
+            // keyboard when a text field is focused). WindowInsets.safeDrawing combines
+            // navigation-bar, gesture-bar, IME and display-cutout insets.
             Surface(tonalElevation = 3.dp) {
-                Button(
-                    onClick = { viewModel.saveConfig() },
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Text("Save Configuration")
+                    Button(
+                        onClick = { viewModel.saveConfig() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Save Configuration")
+                    }
                 }
             }
         }
@@ -65,6 +74,7 @@ fun ConfigScreen(navController: NavController, viewModel: ConfigViewModel = view
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // --- Endpoint ---
@@ -285,7 +295,6 @@ fun ConfigScreen(navController: NavController, viewModel: ConfigViewModel = view
                 }
             }
 
-            item { Spacer(Modifier.height(80.dp)) } // Space for bottom bar
         }
     }
 }
@@ -316,15 +325,28 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IntervalSelector(currentMinutes: Int, onSelected: (Int) -> Unit) {
-    val options = listOf(1, 5, 10, 15, 30, 60)
+    val sdkInt = android.os.Build.VERSION.SDK_INT
+    // Older configs may contain an interval the platform rejects; show what will really run.
+    val effectiveMinutes = PushIntervalPolicy.normalize(currentMinutes, sdkInt)
+    val options = PushIntervalPolicy.optionsFor(sdkInt)
+    val minimum = PushIntervalPolicy.minimumMinutes(sdkInt)
     var expanded by remember { mutableStateOf(false) }
 
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         OutlinedTextField(
-            value = "$currentMinutes min",
+            value = "$effectiveMinutes min",
             onValueChange = {},
             readOnly = true,
             label = { Text("Push interval") },
+            supportingText = {
+                Text(
+                    if (minimum > 1) {
+                        "Android 7.0+ requires at least $minimum minutes between periodic jobs."
+                    } else {
+                        "Minimum on this Android version: $minimum minute."
+                    }
+                )
+            },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)

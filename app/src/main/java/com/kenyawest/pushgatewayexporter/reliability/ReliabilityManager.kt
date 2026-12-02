@@ -115,11 +115,22 @@ class ReliabilityManager private constructor(
         val app = context.applicationContext as? PushgatewayExporterApp ?: return summary
         val config = app.configRepository.getConfig()
 
-        // If the user expected scheduling but the job is missing, re-register it.
-        if (config.schedulingEnabled && !app.schedulerManager.isJobScheduled()) {
-            app.schedulerManager.schedulePeriodicJob(config)
-            log.w(TAG, "Self-heal: periodic job was missing, re-scheduled")
-            summary += "Re-scheduled periodic push job."
+        // If the user expected scheduling but the job is missing, re-register it. If
+        // scheduling was turned off but a job is still registered, cancel it.
+        val wasScheduled = app.schedulerManager.isJobScheduled()
+        if (config.schedulingEnabled && config.isConfigured) {
+            if (!wasScheduled) {
+                if (app.schedulerManager.schedulePeriodicJob(config)) {
+                    log.w(TAG, "Self-heal: periodic job was missing, re-scheduled")
+                    summary += "Re-scheduled periodic push job."
+                } else {
+                    summary += "Could not re-schedule periodic push job (see diagnostics)."
+                }
+            }
+        } else if (wasScheduled) {
+            app.schedulerManager.cancelJob()
+            log.w(TAG, "Self-heal: scheduling is off/unconfigured, cancelled stale job")
+            summary += "Cancelled a stale periodic job."
         }
         // If the user enabled foreground mode but the service is dead, restart it.
         if (preferences.isForegroundModeEnabled() && !foregroundController.isRunning()) {

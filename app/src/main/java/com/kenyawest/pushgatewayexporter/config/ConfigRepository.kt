@@ -2,6 +2,7 @@ package com.kenyawest.pushgatewayexporter.config
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import com.kenyawest.pushgatewayexporter.model.PushResult
 import java.util.UUID
 
@@ -25,7 +26,12 @@ class ConfigRepository(context: Context) {
         instanceId = resolveInstanceId(),
         includeDeviceLabels = prefs.getBoolean(KEY_INCLUDE_DEVICE_LABELS, true),
         schedulingEnabled = prefs.getBoolean(KEY_SCHEDULING_ENABLED, false),
-        pushIntervalMinutes = prefs.getInt(KEY_PUSH_INTERVAL, 15),
+        // Never surface an interval JobScheduler would reject (it throws on API 24+ for
+        // anything below 15 minutes). Older builds may have persisted such a value.
+        pushIntervalMinutes = PushIntervalPolicy.normalize(
+            prefs.getInt(KEY_PUSH_INTERVAL, 15),
+            Build.VERSION.SDK_INT
+        ),
         requireUnmeteredNetwork = prefs.getBoolean(KEY_REQUIRE_UNMETERED, false),
         requireCharging = prefs.getBoolean(KEY_REQUIRE_CHARGING, false),
         persistAcrossReboot = prefs.getBoolean(KEY_PERSIST_REBOOT, true),
@@ -73,8 +79,20 @@ class ConfigRepository(context: Context) {
      */
     fun getPreviousInstanceId(): String? = prefs.getString(KEY_PREVIOUS_INSTANCE_ID, null)
 
+    /**
+     * Forget the stale grouping key after its Pushgateway group has been removed, so the
+     * DELETE is not re-issued on every subsequent push.
+     */
+    fun clearPreviousInstanceId() {
+        prefs.edit().remove(KEY_PREVIOUS_INSTANCE_ID).apply()
+    }
+
     fun saveConfig(config: AppConfig) {
         val newInstanceId = config.instanceId.takeIf { it.isNotBlank() } ?: resolveInstanceId()
+        val intervalMinutes = PushIntervalPolicy.normalize(
+            config.pushIntervalMinutes,
+            Build.VERSION.SDK_INT
+        )
         val currentInstanceId = prefs.getString(KEY_INSTANCE_ID, null)
         prefs.edit().apply {
             putString(KEY_URL, config.pushgatewayUrl)
@@ -89,7 +107,7 @@ class ConfigRepository(context: Context) {
             putString(KEY_INSTANCE_ID, newInstanceId)
             putBoolean(KEY_INCLUDE_DEVICE_LABELS, config.includeDeviceLabels)
             putBoolean(KEY_SCHEDULING_ENABLED, config.schedulingEnabled)
-            putInt(KEY_PUSH_INTERVAL, config.pushIntervalMinutes)
+            putInt(KEY_PUSH_INTERVAL, intervalMinutes)
             putBoolean(KEY_REQUIRE_UNMETERED, config.requireUnmeteredNetwork)
             putBoolean(KEY_REQUIRE_CHARGING, config.requireCharging)
             putBoolean(KEY_PERSIST_REBOOT, config.persistAcrossReboot)
